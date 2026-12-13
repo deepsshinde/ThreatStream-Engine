@@ -1,0 +1,2 @@
+# Stage 0 uses Python's standard library only.
+# Add pinned third-party dependencies incrementally in later phases.

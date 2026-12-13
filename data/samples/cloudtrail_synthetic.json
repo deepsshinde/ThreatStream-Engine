@@ -1,0 +1,28 @@
+{
+  "Records": [
+    {
+      "eventVersion": "1.08",
+      "userIdentity": {
+        "type": "IAMUser",
+        "principalId": "EXAMPLEPRINCIPALID",
+        "arn": "arn:aws:iam::111122223333:user/alex-example",
+        "accountId": "111122223333",
+        "userName": "alex-example"
+      },
+      "eventTime": "2026-12-13T10:15:30Z",
+      "eventSource": "s3.amazonaws.com",
+      "eventName": "ListBuckets",
+      "awsRegion": "us-east-1",
+      "sourceIPAddress": "198.51.100.24",
+      "userAgent": "example-agent/1.0",
+      "requestParameters": null,
+      "responseElements": null,
+      "requestID": "example-request-id-001",
+      "eventID": "example-event-id-001",
+      "readOnly": true,
+      "eventType": "AwsApiCall",
+      "managementEvent": true,
+      "recipientAccountId": "111122223333"
+    }
+  ]
+}

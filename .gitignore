@@ -1,0 +1,28 @@
+# Virtual environments and Python-generated files
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Secrets and local-only settings
+.env
+.env.*.local
+
+# Generated pipeline outputs; keep small synthetic fixtures in data/samples/
+/data/raw/
+/data/staging/
+/data/processed/
+/data/quarantine/
+/data/reports/
+
+# Logs, editors, and OS files
+*.log
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+spark-warehouse/
