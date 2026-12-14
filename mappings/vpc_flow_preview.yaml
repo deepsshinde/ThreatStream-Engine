@@ -1,0 +1,56 @@
+# Generic Stage 1 preview mapping. This is NOT an OCSF mapping.
+mapping_version: 1
+source: vpc_flow
+fields:
+  account.id:
+    path: account_id
+    required: true
+    type: string
+  network.interface_id:
+    path: interface_id
+    required: true
+    type: string
+  network.source_ip:
+    path: srcaddr
+    required: true
+    type: string
+  network.destination_ip:
+    path: dstaddr
+    required: true
+    type: string
+  network.source_port:
+    path: srcport
+    required: false
+    type: integer
+  network.destination_port:
+    path: dstport
+    required: false
+    type: integer
+  network.protocol_number:
+    path: protocol
+    required: true
+    type: integer
+  network.bytes:
+    path: bytes
+    required: true
+    type: integer
+  network.packets:
+    path: packets
+    required: true
+    type: integer
+  event.start_epoch_seconds:
+    path: start
+    required: true
+    type: integer
+  event.end_epoch_seconds:
+    path: end
+    required: true
+    type: integer
+  event.action:
+    path: action
+    required: true
+    type: string
+  event.log_status:
+    path: log_status
+    required: true
+    type: string

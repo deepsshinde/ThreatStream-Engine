@@ -1,6 +1,8 @@
 # Virtual environments and Python-generated files
 .venv/
 venv/
+.pip-cache/
+.tmp/
 __pycache__/
 *.py[cod]
 *.egg-info/

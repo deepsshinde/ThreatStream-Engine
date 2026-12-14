@@ -1,0 +1,28 @@
+# Generic Stage 1 preview mapping. This is NOT an OCSF mapping.
+mapping_version: 1
+source: cloudtrail
+fields:
+  event.name:
+    path: eventName
+    required: true
+    type: string
+  event.source:
+    path: eventSource
+    required: true
+    type: string
+  event.time:
+    path: eventTime
+    required: true
+    type: string
+  actor.user.name:
+    path: userIdentity.userName
+    default: unknown
+    type: string
+  cloud.region:
+    path: awsRegion
+    required: false
+    type: string
+  event.read_only:
+    path: readOnly
+    required: false
+    type: boolean

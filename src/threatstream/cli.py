@@ -1,4 +1,4 @@
-"""Command-line entry point for the Stage 0 ingestion preview."""
+"""Command-line entry point for ingestion and generic mapping previews."""
 
 from __future__ import annotations
 
@@ -10,13 +10,14 @@ from typing import Any
 
 from . import __version__
 from .ingestion import detect_source, parse_records
+from .mapping_engine import apply_mapping, load_mapping
 
 
 def build_parser() -> argparse.ArgumentParser:
     """Build the CLI parser and its supported arguments."""
     parser = argparse.ArgumentParser(
         prog="threatstream",
-        description="ThreatStream Engine: batch log ingestion preview (Stage 0)",
+        description="ThreatStream Engine: batch log ingestion and YAML mapping previews (Stage 1)",
     )
     parser.add_argument("--version", action="version", version=f"ThreatStream Engine {__version__}")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -31,6 +32,18 @@ def build_parser() -> argparse.ArgumentParser:
         help="source format; auto-detect by default",
     )
     ingest.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="replace the output file if it already exists",
+    )
+
+    map_command = commands.add_parser(
+        "map", help="apply a safe YAML mapping and write a mapped preview"
+    )
+    map_command.add_argument("--input", required=True, type=Path, help="input log file")
+    map_command.add_argument("--mapping", required=True, type=Path, help="YAML mapping file")
+    map_command.add_argument("--output", required=True, type=Path, help="output JSONL file")
+    map_command.add_argument(
         "--overwrite",
         action="store_true",
         help="replace the output file if it already exists",
@@ -80,6 +93,48 @@ def run_ingest(args: argparse.Namespace) -> int:
     return 0
 
 
+def run_map(args: argparse.Namespace) -> int:
+    """Apply a validated YAML mapping to input records and write JSONL."""
+    input_path = args.input.expanduser().resolve()
+    mapping_path = args.mapping.expanduser().resolve()
+    output_path = args.output.expanduser().resolve()
+
+    if not input_path.is_file():
+        raise ValueError(f"Input file does not exist: {input_path}")
+    if not mapping_path.is_file():
+        raise ValueError(f"Mapping file does not exist: {mapping_path}")
+    if input_path == output_path or mapping_path == output_path:
+        raise ValueError("Output path must be different from input and mapping paths")
+    if output_path.exists() and not args.overwrite:
+        raise ValueError(
+            f"Output already exists: {output_path}. Use --overwrite to replace it."
+        )
+
+    text = input_path.read_text(encoding="utf-8")
+    source = detect_source(text)
+    mapping = load_mapping(mapping_path, expected_source=source)
+    source_records = parse_records(text, source)
+    mapped_records = [apply_mapping(record, mapping) for record in source_records]
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    with output_path.open("w", encoding="utf-8", newline="\n") as output_file:
+        for record_number, mapped_record in enumerate(mapped_records, start=1):
+            envelope = {
+                "source": source,
+                "source_file": input_path.name,
+                "mapping_file": mapping_path.name,
+                "record_number": record_number,
+                "mapped_record": mapped_record,
+            }
+            output_file.write(json.dumps(envelope, sort_keys=True) + "\n")
+
+    print(f"Source: {source}")
+    print(f"Records mapped: {len(mapped_records)}")
+    print(f"Mapped preview written: {output_path}")
+    print("Note: this is a generic mapped preview, not a validated OCSF event.")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the requested command and turn expected input errors into a message."""
     parser = build_parser()
@@ -88,6 +143,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "ingest":
             return run_ingest(args)
+        if args.command == "map":
+            return run_map(args)
     except (OSError, ValueError, json.JSONDecodeError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 2
