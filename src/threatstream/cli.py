@@ -1,4 +1,4 @@
-"""Command-line entry point for ingestion and generic mapping previews."""
+"""Command-line entry point for the ThreatStream batch pipeline."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__
+from .dedupe import deduplicate_file
 from .ingestion import detect_source, parse_records
 from .mapping_engine import apply_mapping, load_mapping
 from .ocsf import OCSF_VERSION, OcsfTransformError, transform_record, validate_event
@@ -19,7 +20,7 @@ def build_parser() -> argparse.ArgumentParser:
     """Build the CLI parser and its supported arguments."""
     parser = argparse.ArgumentParser(
         prog="threatstream",
-        description="ThreatStream Engine: batch ingestion, mapping, and focused OCSF 1.10.0 validation",
+        description="ThreatStream Engine: ingestion, mapping, OCSF 1.10.0 validation, and batch deduplication",
     )
     parser.add_argument("--version", action="version", version=f"ThreatStream Engine {__version__}")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -60,6 +61,19 @@ def build_parser() -> argparse.ArgumentParser:
         "--overwrite",
         action="store_true",
         help="replace the output file if it already exists",
+    )
+
+    dedupe_command = commands.add_parser(
+        "dedupe", help="fingerprint OCSF review rows and route accepted, duplicate, and invalid records"
+    )
+    dedupe_command.add_argument("--input", required=True, type=Path, help="Stage 2 review JSONL")
+    dedupe_command.add_argument("--accepted", required=True, type=Path, help="accepted output JSONL")
+    dedupe_command.add_argument("--duplicates", required=True, type=Path, help="duplicate output JSONL")
+    dedupe_command.add_argument("--quarantine", required=True, type=Path, help="quarantine output JSONL")
+    dedupe_command.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="replace output files if they already exist",
     )
     return parser
 
@@ -211,6 +225,25 @@ def run_ocsf(args: argparse.Namespace) -> int:
     return 1 if invalid_count else 0
 
 
+def run_dedupe(args: argparse.Namespace) -> int:
+    """Fingerprint OCSF events and route duplicates and invalid rows explicitly."""
+    summary = deduplicate_file(
+        args.input,
+        args.accepted,
+        args.duplicates,
+        args.quarantine,
+        overwrite=args.overwrite,
+    )
+    print(f"Accepted unique events: {summary.accepted}")
+    print(f"Duplicate events: {summary.duplicates}")
+    print(f"Quarantined records: {summary.quarantined}")
+    print(f"Accepted JSONL: {args.accepted.expanduser().resolve()}")
+    print(f"Duplicates JSONL: {args.duplicates.expanduser().resolve()}")
+    print(f"Quarantine JSONL: {args.quarantine.expanduser().resolve()}")
+    print("Note: deduplication is batch-local to this input file.")
+    return 1 if summary.quarantined else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the requested command and turn expected input errors into a message."""
     parser = build_parser()
@@ -223,6 +256,8 @@ def main(argv: list[str] | None = None) -> int:
             return run_map(args)
         if args.command == "ocsf":
             return run_ocsf(args)
+        if args.command == "dedupe":
+            return run_dedupe(args)
     except (OSError, ValueError, json.JSONDecodeError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 2
