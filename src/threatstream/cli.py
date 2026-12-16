@@ -5,19 +5,21 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import uuid
 from pathlib import Path
 from typing import Any
 
 from . import __version__
 from .ingestion import detect_source, parse_records
 from .mapping_engine import apply_mapping, load_mapping
+from .ocsf import OCSF_VERSION, OcsfTransformError, transform_record, validate_event
 
 
 def build_parser() -> argparse.ArgumentParser:
     """Build the CLI parser and its supported arguments."""
     parser = argparse.ArgumentParser(
         prog="threatstream",
-        description="ThreatStream Engine: batch log ingestion and YAML mapping previews (Stage 1)",
+        description="ThreatStream Engine: batch ingestion, mapping, and focused OCSF 1.10.0 validation",
     )
     parser.add_argument("--version", action="version", version=f"ThreatStream Engine {__version__}")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -44,6 +46,17 @@ def build_parser() -> argparse.ArgumentParser:
     map_command.add_argument("--mapping", required=True, type=Path, help="YAML mapping file")
     map_command.add_argument("--output", required=True, type=Path, help="output JSONL file")
     map_command.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="replace the output file if it already exists",
+    )
+
+    ocsf_command = commands.add_parser(
+        "ocsf", help="transform supported records and validate focused OCSF 1.10.0 rules"
+    )
+    ocsf_command.add_argument("--input", required=True, type=Path, help="input log file")
+    ocsf_command.add_argument("--output", required=True, type=Path, help="review JSONL output")
+    ocsf_command.add_argument(
         "--overwrite",
         action="store_true",
         help="replace the output file if it already exists",
@@ -135,6 +148,69 @@ def run_map(args: argparse.Namespace) -> int:
     return 0
 
 
+def run_ocsf(args: argparse.Namespace) -> int:
+    """Transform and validate each input record, preserving failures in JSONL."""
+    input_path = args.input.expanduser().resolve()
+    output_path = args.output.expanduser().resolve()
+
+    if not input_path.is_file():
+        raise ValueError(f"Input file does not exist: {input_path}")
+    if input_path == output_path:
+        raise ValueError("Input and output paths must be different")
+    if output_path.exists() and not args.overwrite:
+        raise ValueError(
+            f"Output already exists: {output_path}. Use --overwrite to replace it."
+        )
+
+    text = input_path.read_text(encoding="utf-8")
+    source = detect_source(text)
+    source_records = parse_records(text, source)
+    run_id = uuid.uuid4().hex
+    results: list[dict[str, Any]] = []
+    valid_count = 0
+
+    for record_number, source_record in enumerate(source_records, start=1):
+        result: dict[str, Any] = {
+            "run_id": run_id,
+            "source": source,
+            "source_file": input_path.name,
+            "record_number": record_number,
+        }
+        try:
+            class_name, event = transform_record(source, source_record)
+            errors = validate_event(event, class_name)
+            result["class_name"] = class_name
+            result["event"] = event
+            if errors:
+                result["status"] = "invalid"
+                result["errors"] = [
+                    {"stage": "validation", "message": message} for message in errors
+                ]
+            else:
+                result["status"] = "valid"
+                valid_count += 1
+        except OcsfTransformError as error:
+            result["status"] = "invalid"
+            result["errors"] = [{"stage": "transformation", "message": str(error)}]
+        results.append(result)
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    with output_path.open("w", encoding="utf-8", newline="\n") as output_file:
+        for result in results:
+            output_file.write(json.dumps(result, sort_keys=True) + "\n")
+
+    invalid_count = len(results) - valid_count
+    print(f"Source: {source}")
+    print(f"OCSF schema version: {OCSF_VERSION}")
+    print(f"Run ID: {run_id}")
+    print(f"Records processed: {len(results)}")
+    print(f"Valid events: {valid_count}")
+    print(f"Invalid records retained in review output: {invalid_count}")
+    print(f"Review JSONL written: {output_path}")
+    print("Note: local checks cover the supported OCSF subset, not the complete compiled schema.")
+    return 1 if invalid_count else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the requested command and turn expected input errors into a message."""
     parser = build_parser()
@@ -145,6 +221,8 @@ def main(argv: list[str] | None = None) -> int:
             return run_ingest(args)
         if args.command == "map":
             return run_map(args)
+        if args.command == "ocsf":
+            return run_ocsf(args)
     except (OSError, ValueError, json.JSONDecodeError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 2

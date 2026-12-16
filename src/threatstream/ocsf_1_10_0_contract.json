@@ -1,0 +1,92 @@
+{
+  "schema_version": "1.10.0",
+  "source": "Official OCSF schema API, release 1.10.0. Focused contract snapshot for the supported class subset; not the complete compiled schema.",
+  "source_urls": [
+    "https://schema.ocsf.io/api/1.10.0/classes/api_activity?extensions=",
+    "https://schema.ocsf.io/api/1.10.0/classes/authentication?extensions=",
+    "https://schema.ocsf.io/api/1.10.0/classes/network_activity?extensions=",
+    "https://schema.ocsf.io/api/1.10.0/objects/actor?extensions=",
+    "https://schema.ocsf.io/api/1.10.0/objects/user?extensions=",
+    "https://schema.ocsf.io/api/1.10.0/objects/api?extensions=",
+    "https://schema.ocsf.io/api/1.10.0/objects/network_endpoint?extensions=",
+    "https://schema.ocsf.io/api/1.10.0/objects/metadata?extensions=",
+    "https://schema.ocsf.io/api/1.10.0/objects/product?extensions=",
+    "https://schema.ocsf.io/api/1.10.0/objects/service?extensions=",
+    "https://schema.ocsf.io/api/1.10.0/objects/network_traffic?extensions=",
+    "https://schema.ocsf.io/api/1.10.0/objects/network_connection_info?extensions="
+  ],
+  "base_required": [
+    "activity_id",
+    "category_uid",
+    "class_uid",
+    "metadata",
+    "severity_id",
+    "time",
+    "type_uid"
+  ],
+  "enums": {
+    "severity_id": [0, 1, 2, 3, 4, 5, 6, 99],
+    "status_id": [0, 1, 2, 99],
+    "action_id": [0, 1, 2, 3, 4, 99],
+    "network_direction_id": [0, 1, 2, 3, 4, 99]
+  },
+  "classes": {
+    "api_activity": {
+      "class_uid": 6003,
+      "category_uid": 6,
+      "required": ["actor", "api", "src_endpoint"],
+      "activity_ids": [0, 1, 2, 3, 4, 5, 99]
+    },
+    "authentication": {
+      "class_uid": 3002,
+      "category_uid": 3,
+      "required": ["user"],
+      "constraints": {"at_least_one": ["service", "dst_endpoint"]},
+      "activity_ids": [0, 1, 2, 3, 4, 5, 6, 7, 99]
+    },
+    "network_activity": {
+      "class_uid": 4001,
+      "category_uid": 4,
+      "required": [],
+      "constraints": {"at_least_one": ["dst_endpoint", "src_endpoint"]},
+      "activity_ids": [0, 1, 2, 3, 4, 5, 6, 7, 99]
+    }
+  },
+  "objects": {
+    "actor": {
+      "constraints": {"at_least_one": ["process", "user", "iam_role", "invoked_by", "session", "application", "app_name", "app_uid"]},
+      "properties": {"user": "user"}
+    },
+    "user": {
+      "constraints": {"at_least_one": ["account", "name", "uid"]},
+      "properties": {"name": "string", "uid": "string"}
+    },
+    "api": {
+      "required": ["operation"],
+      "properties": {"operation": "string", "version": "string"}
+    },
+    "network_endpoint": {
+      "constraints": {"at_least_one": ["ip", "mac", "uid", "name", "hostname", "svc_name", "instance_uid", "interface_uid", "interface_name", "domain"]},
+      "properties": {"ip": "ip", "port": "port", "name": "string", "uid": "string"}
+    },
+    "metadata": {
+      "required": ["version", "product"],
+      "properties": {"version": "string", "product": "product"}
+    },
+    "product": {
+      "constraints": {"at_least_one": ["name", "uid"]},
+      "properties": {"name": "string", "uid": "string", "version": "string"}
+    },
+    "service": {
+      "constraints": {"at_least_one": ["name", "uid"]},
+      "properties": {"name": "string", "uid": "string", "version": "string"}
+    },
+    "network_traffic": {
+      "properties": {"bytes": "nonnegative_integer", "packets": "nonnegative_integer"}
+    },
+    "network_connection_info": {
+      "required": ["direction_id"],
+      "properties": {"direction_id": "network_direction_id", "protocol_num": "nonnegative_integer"}
+    }
+  }
+}

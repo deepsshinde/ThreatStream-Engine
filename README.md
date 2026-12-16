@@ -106,3 +106,154 @@ git push -u origin main
 6. Add PySpark analytics after normalized Parquet output exists.
 
 This is a local learning project in progress—not a production-ready security platform.
+hreatStream Engine
+Stage 2 — source-aware transformations and focused OCSF 1.10.0 validation
+
+ThreatStream Engine is a beginner-friendly batch data engineering project. The planned end state ingests AWS CloudTrail and VPC Flow Logs, maps events to a pinned OCSF version, validates and deduplicates events, stores approved events in PostgreSQL and Parquet, then produces PySpark reports.
+
+Current implementation status
+Implemented
+Stage 0: synthetic fixtures, batch file reading, source detection, JSONL ingestion preview, and tests.
+Stage 1: safe, configuration-driven generic YAML mapping preview.
+Stage 2 (this increment): source-aware transformations for CloudTrail API events, CloudTrail ConsoleLogin, and default-format VPC Flow records; focused local checks against a pinned OCSF 1.10.0 contract; and a review JSONL output that retains every record, including transformation and validation failures.
+OCSF class choices: API Activity (class_uid=6003), Authentication (3002), and Network Activity (4001).
+Tests cover valid events for all three classes, invalid events, CLI output, and record/run attribution.
+Not implemented
+The checked-in contract is a focused subset, not the full compiled OCSF schema or a general-purpose validator for arbitrary OCSF events. OCSF metadata.profiles are not selected in this slice. Full schema validation, broad CloudTrail operation coverage, custom VPC Flow layouts, quarantine storage, event fingerprinting/deduplication, PostgreSQL, Parquet, retries, and PySpark analytics remain future work. A record marked valid means it passed the local supported-subset contract checks; do not interpret it as a certification against every OCSF rule.
+
+Kafka is deferred and is not used by this application. An already-running Kafka container is not connected to or modified by this code.
+
+Requirements
+Windows PowerShell and Python 3.11 or later.
+Java and Docker are not needed for the Stage 0–2 Python previews.
+PyYAML==6.0.4 is the only third-party runtime dependency; Stage 2 uses the Python standard library.
+OCSF 1.10.0 is pinned locally in 
+ocsf_1_10_0_contract.json
+; Stage 2 does not call a live schema service at run time.
+Install on F: (PowerShell)
+The user's working copy is under F:\ThreatStream-Engine. Keep the virtual environment, package install, pip cache, and temporary files on F: given the low space on C:.
+
+PowerShell
+
+Set-Location F:\ThreatStream-Engine
+py -3.11 -m venv .venv
+
+New-Item -ItemType Directory -Force .\.pip-cache | Out-Null
+New-Item -ItemType Directory -Force .\.tmp | Out-Null
+$env:PIP_CACHE_DIR = Join-Path $PWD ".pip-cache"
+$env:TEMP = Join-Path $PWD ".tmp"
+$env:TMP = $env:TEMP
+
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+The Python installation itself may remain on C:. Do not install until you have checked that the commands can run safely; move Docker's data image to F: separately in Docker Desktop settings if/when Docker is needed.
+
+Run the app
+The launcher uses the project's virtual environment when present:
+
+PowerShell
+
+.\scripts\run.ps1 --help
+.\scripts\run.ps1 --version
+Stage 0: inspect raw ingestion previews
+PowerShell
+
+.\scripts\run.ps1 ingest --input .\data\samples\cloudtrail_synthetic.json --output .\data\staging\cloudtrail_ingested.jsonl
+.\scripts\run.ps1 ingest --input .\data\samples\vpc_flow_synthetic.log --output .\data\staging\vpc_ingested.jsonl
+Stage 1: generic YAML mapping preview
+PowerShell
+
+.\scripts\run.ps1 map --input .\data\samples\cloudtrail_synthetic.json --mapping .\mappings\cloudtrail_preview.yaml --output .\data\staging\cloudtrail_mapped.jsonl
+.\scripts\run.ps1 map --input .\data\samples\vpc_flow_synthetic.log --mapping .\mappings\vpc_flow_preview.yaml --output .\data\staging\vpc_mapped.jsonl
+Those are still generic previews and are not OCSF events.
+
+Stage 2: transform and validate supported OCSF events
+PowerShell
+
+.\scripts\run.ps1 ocsf --input .\data\samples\cloudtrail_synthetic.json --output .\data\staging\cloudtrail_ocsf_review.jsonl
+.\scripts\run.ps1 ocsf --input .\data\samples\cloudtrail_console_login_synthetic.json --output .\data\staging\console_login_ocsf_review.jsonl
+.\scripts\run.ps1 ocsf --input .\data\samples\vpc_flow_synthetic.log --output .\data\staging\vpc_ocsf_review.jsonl
+The first run should report one valid API Activity; the ConsoleLogin run, one valid Authentication event; and the VPC Flow run, two valid Network Activity events. Output paths are protected: if a file already exists, the command stops. Add --overwrite only when intentionally replacing it.
+
+The Stage 2 command writes one review envelope per input record. Each envelope has run_id, source, source_file, record_number, and status. Valid records include event; failed records include errors and retain a candidate event when transformation completed. A run with any invalid record exits with code 1 after writing the review file; successful runs exit 0. Input/parse errors exit 2. Review the JSONL output and do not silently discard invalid records.
+
+What Stage 2 maps
+CloudTrail ConsoleLogin maps to Authentication. Other records with eventType=AwsApiCall map to API Activity; known operation prefixes map to their corresponding activity IDs and unrecognized names use Unknown (0). Other explicit CloudTrail event types are rejected by this mapping slice rather than mislabeled.
+ConsoleLogin maps to Authentication Logon (activity_id=1) and maps its success/failure result into status_id.
+Default-format VPC Flow records map to Network Activity Traffic (activity_id=6), with endpoint IP/ports, byte/packet counts, protocol number, and ACCEPT/REJECT action.
+The mapper calculates type_uid = class_uid * 100 + activity_id, converts source time values into epoch milliseconds, and sets metadata.version to 1.10.0.
+Source-aware transformations live in 
+ocsf.py
+, because event class selection, timestamps, and source-specific semantics need explicit logic. The focused class/object contract and source references are in 
+ocsf_1_10_0_contract.json
+. In particular, Authentication requires user and at least one of service or dst_endpoint; Network Activity applies an at-least-one endpoint constraint, so the validator does not incorrectly require both endpoints for every possible event.
+
+Run tests
+PowerShell
+
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+Expected: 23 tests pass in the current workspace. The tests use Python's built-in unittest; PyYAML is the only third-party dependency.
+
+File guide
+
+cli.py
+ — ingest, generic map, and Stage 2 ocsf commands; each Stage 2 review row receives a run ID and source record number.
+
+ocsf.py
+ — source-aware CloudTrail/VPC transformations and focused local contract validation.
+
+ocsf_1_10_0_contract.json
+ — pinned 1.10.0 supported-class/object rules and official schema API source links.
+
+cloudtrail_console_login_synthetic.json
+ — separate authentication sample so the original Stage 1 CloudTrail fixture remains unchanged.
+
+test_ocsf.py
+ — valid/invalid transformation and CLI attribution tests.
+
+mapping_engine.py
+ and mappings/*_preview.yaml — Stage 1 generic mapper (kept separate from Stage 2 OCSF mapping).
+The VPC parser still supports AWS's default 14-field format only. The current dotted path reader in the generic Stage 1 mapper walks dictionaries only; it does not index arrays.
+
+Interview practice: Stage 2 Python files
+Why have a separate ocsf.py instead of adding these rules to the YAML mapper?
+Class selection, timestamp normalization, derived IDs, and source semantics require conditional logic. Keeping Stage 1's generic mapper separate avoids hiding those decisions in a less transparent configuration format.
+What does type_uid represent, and how is it derived?
+It uniquely identifies the class/activity combination. This implementation computes it as class_uid * 100 + activity_id and validates that equation.
+Why is the validator described as focused rather than complete?
+It checks the pinned base requirements, selected classes, nested objects, data types, enums, and constraints used by this increment. It does not carry the entire compiled OCSF schema, profile handling, every optional field rule, or every class.
+Why does the Authentication validator accept either service or dst_endpoint?
+OCSF 1.10.0 declares an at-least-one constraint for those fields. Requiring both would incorrectly reject otherwise valid events.
+How does the pipeline avoid dropping bad records?
+It writes a review envelope for every source record. Invalid rows include a source/run/record identifier and transformation or validation errors, and a run with invalid rows returns exit code 1.
+Why is the VPC Flow direction marked Unknown?
+A single flow row gives source and destination fields, but does not by itself establish the semantic initiator direction for all cases. The mapper avoids claiming more than the source guarantees.
+Why use epoch milliseconds for OCSF time?
+OCSF timestamp fields use UTC epoch milliseconds. CloudTrail ISO timestamps are parsed as timezone-aware datetimes; VPC seconds are multiplied by one thousand.
+How would you extend the mapper safely?
+Add one source/class rule, update the pinned contract only from an authoritative OCSF release, add passing and failing tests, retain per-record diagnostics, run the complete test suite, and review generated JSONL before committing.
+Git: commit Stage 2
+The Stage 1 commit was reported locally as d8ff6ce feat: add safe YAML mapping engine; pushing it was not confirmed. The Stage 2 files in this working folder are not connected to a Git repository, so run these commands in the user's Windows clone after copying/applying the changes. First inspect status and confirm the VPC fixture exception from Stage 1 is committed if the fixture is tracked:
+
+PowerShell
+
+Set-Location F:\ThreatStream-Engine
+git status --short
+git check-ignore -v .\data\samples\vpc_flow_synthetic.log
+git add .gitignore README.md src/threatstream/__init__.py src/threatstream/cli.py src/threatstream/ocsf.py src/threatstream/ocsf_1_10_0_contract.json data/samples/cloudtrail_console_login_synthetic.json tests/test_ocsf.py
+git diff --cached --check
+git diff --cached --stat
+If the VPC sample is ignored, verify 
+.gitignore
+ contains this exception and stage the ignore-file change too:
+
+gitignore
+
+*.log
+!/data/samples/vpc_flow_synthetic.log
+After tests pass and the staged diff looks right:
+
+PowerShell
+
+git commit -m "feat: add focused OCSF 1.10.0 transforms"
+git push
+Do not add .env, virtual environments, generated data/staging files, or other local data.
