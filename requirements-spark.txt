@@ -1,0 +1,2 @@
+# Optional Stage 6 local Spark analytics
+pyspark==4.3.0

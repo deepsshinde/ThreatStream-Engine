@@ -16,13 +16,14 @@ from .mapping_engine import apply_mapping, load_mapping
 from .ocsf import OCSF_VERSION, OcsfTransformError, transform_record, validate_event
 from .postgres_storage import store_accepted_file
 from .parquet_storage import write_accepted_parquet
+from .reports import generate_reports
 
 
 def build_parser() -> argparse.ArgumentParser:
     """Build the CLI parser and its supported arguments."""
     parser = argparse.ArgumentParser(
         prog="threatstream",
-        description="ThreatStream Engine: ingestion, mapping, OCSF 1.10.0 validation, and batch deduplication",
+        description="ThreatStream Engine: ingestion, focused OCSF 1.10.0 validation, deduplication, storage, and optional Spark reports",
     )
     parser.add_argument("--version", action="version", version=f"ThreatStream Engine {__version__}")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -98,6 +99,21 @@ def build_parser() -> argparse.ArgumentParser:
         "--overwrite",
         action="store_true",
         help="replace the Parquet output file if it already exists",
+    )
+
+    report_command = commands.add_parser(
+        "report", help="run PySpark analytics on a Stage 5 Parquet file"
+    )
+    report_command.add_argument(
+        "--input", required=True, type=Path, help="Stage 5 OCSF Parquet file"
+    )
+    report_command.add_argument(
+        "--output", required=True, type=Path, help="directory for CSV reports and summary JSON"
+    )
+    report_command.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="replace the complete report directory if it already exists",
     )
     return parser
 
@@ -300,6 +316,19 @@ def run_parquet(args: argparse.Namespace) -> int:
     return 0
 
 
+def run_report(args: argparse.Namespace) -> int:
+    """Generate local PySpark summary reports from a Stage 5 Parquet file."""
+    summary = generate_reports(
+        args.input,
+        args.output,
+        overwrite=args.overwrite,
+    )
+    print(f"Events analyzed: {summary.event_count}")
+    print(f"Reports written to: {summary.output_dir}")
+    print("Reports: counts by OCSF class, counts by source, and daily UTC counts")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the requested command and turn expected input errors into a message."""
     parser = build_parser()
@@ -318,6 +347,8 @@ def main(argv: list[str] | None = None) -> int:
             return run_postgres(args)
         if args.command == "parquet":
             return run_parquet(args)
+        if args.command == "report":
+            return run_report(args)
     except (OSError, ValueError, json.JSONDecodeError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 2
