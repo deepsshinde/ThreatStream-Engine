@@ -1,5 +1,6 @@
-# Stage 0 uses Python's standard library only.
-# Add pinned third-party dependencies incrementally in later phases.
 # Stage 1: safe YAML mapping configuration parser.
-# Pinned release with a CPython 3.11 Windows x64 wheel.
 PyYAML==6.0.4
+# Stage 4: load local, gitignored PostgreSQL settings from .env.
+python-dotenv==1.2.4
+# Stage 4: PostgreSQL driver with bundled Windows-friendly libpq binary.
+psycopg[binary]==3.3.10

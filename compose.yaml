@@ -1,0 +1,24 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${THREATSTREAM_DB_NAME:?Copy .env.example to .env and configure it}
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${THREATSTREAM_DB_ADMIN_PASSWORD:?Set an admin password in .env}
+      THREATSTREAM_DB_USER: ${THREATSTREAM_DB_USER:?Set an app user in .env}
+      THREATSTREAM_DB_PASSWORD: ${THREATSTREAM_DB_PASSWORD:?Set an app password in .env}
+    ports:
+      - "127.0.0.1:${THREATSTREAM_DB_PORT:-55432}:5432"
+    volumes:
+      - threatstream_postgres_data:/var/lib/postgresql/data
+      - ./docker/postgres/init/10-app-role.sh:/docker-entrypoint-initdb.d/10-app-role.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+volumes:
+  threatstream_postgres_data:

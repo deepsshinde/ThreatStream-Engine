@@ -14,6 +14,7 @@ from .dedupe import deduplicate_file
 from .ingestion import detect_source, parse_records
 from .mapping_engine import apply_mapping, load_mapping
 from .ocsf import OCSF_VERSION, OcsfTransformError, transform_record, validate_event
+from .postgres_storage import store_accepted_file
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -74,6 +75,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--overwrite",
         action="store_true",
         help="replace output files if they already exist",
+    )
+
+    postgres_command = commands.add_parser(
+        "postgres", help="store Stage 3 accepted OCSF events in PostgreSQL"
+    )
+    postgres_command.add_argument(
+        "--input", required=True, type=Path, help="Stage 3 accepted JSONL file"
     )
     return parser
 
@@ -244,6 +252,24 @@ def run_dedupe(args: argparse.Namespace) -> int:
     return 1 if summary.quarantined else 0
 
 
+def run_postgres(args: argparse.Namespace) -> int:
+    """Persist accepted events into the idempotent PostgreSQL event table."""
+    try:
+        from dotenv import load_dotenv
+    except ImportError as error:
+        raise ValueError(
+            "PostgreSQL support needs installed project requirements; "
+            "run pip install -r requirements.txt"
+        ) from error
+    load_dotenv(override=False)
+    summary = store_accepted_file(args.input)
+    print(f"Accepted-file rows processed: {summary.input_records}")
+    print(f"New database events inserted: {summary.inserted}")
+    print(f"Already present (idempotent no-op): {summary.already_present}")
+    print("PostgreSQL table: threatstream_events")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the requested command and turn expected input errors into a message."""
     parser = build_parser()
@@ -258,6 +284,8 @@ def main(argv: list[str] | None = None) -> int:
             return run_ocsf(args)
         if args.command == "dedupe":
             return run_dedupe(args)
+        if args.command == "postgres":
+            return run_postgres(args)
     except (OSError, ValueError, json.JSONDecodeError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 2
