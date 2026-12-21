@@ -15,6 +15,7 @@ from .ingestion import detect_source, parse_records
 from .mapping_engine import apply_mapping, load_mapping
 from .ocsf import OCSF_VERSION, OcsfTransformError, transform_record, validate_event
 from .postgres_storage import store_accepted_file
+from .parquet_storage import write_accepted_parquet
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -82,6 +83,21 @@ def build_parser() -> argparse.ArgumentParser:
     )
     postgres_command.add_argument(
         "--input", required=True, type=Path, help="Stage 3 accepted JSONL file"
+    )
+
+    parquet_command = commands.add_parser(
+        "parquet", help="validate accepted OCSF JSONL and write compressed Parquet"
+    )
+    parquet_command.add_argument(
+        "--input", required=True, type=Path, help="Stage 3 accepted JSONL file"
+    )
+    parquet_command.add_argument(
+        "--output", required=True, type=Path, help="Parquet output file"
+    )
+    parquet_command.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="replace the Parquet output file if it already exists",
     )
     return parser
 
@@ -270,6 +286,20 @@ def run_postgres(args: argparse.Namespace) -> int:
     return 0
 
 
+def run_parquet(args: argparse.Namespace) -> int:
+    """Write accepted and revalidated OCSF events to a compressed Parquet file."""
+    summary = write_accepted_parquet(
+        args.input,
+        args.output,
+        overwrite=args.overwrite,
+    )
+    print(f"Parquet rows written: {summary.rows_written}")
+    print(f"Parquet file: {summary.output_path}")
+    print("Compression: Zstandard (zstd)")
+    print("Schema: OCSF 1.10.0 typed columns plus full event_json payload")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the requested command and turn expected input errors into a message."""
     parser = build_parser()
@@ -286,6 +316,8 @@ def main(argv: list[str] | None = None) -> int:
             return run_dedupe(args)
         if args.command == "postgres":
             return run_postgres(args)
+        if args.command == "parquet":
+            return run_parquet(args)
     except (OSError, ValueError, json.JSONDecodeError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 2

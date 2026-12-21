@@ -4,3 +4,5 @@ PyYAML==6.0.4
 python-dotenv==1.2.4
 # Stage 4: PostgreSQL driver with bundled Windows-friendly libpq binary.
 psycopg[binary]==3.3.10
+# Stage 5: typed, compressed Apache Parquet output.
+pyarrow==26.0.1
