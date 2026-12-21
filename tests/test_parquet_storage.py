@@ -64,8 +64,12 @@ class ParquetStorageTests(unittest.TestCase):
             table = pq.read_table(output_path)
             result = table.to_pylist()[0]
             parquet_file = pq.ParquetFile(output_path)
-            parquet_rows = parquet_file.metadata.num_rows
-            compression = parquet_file.metadata.row_group(0).column(0).compression
+            try:
+                parquet_rows = parquet_file.metadata.num_rows
+                compression = parquet_file.metadata.row_group(0).column(0).compression
+            finally:
+                # Explicitly close the Windows file handle before TemporaryDirectory cleanup.
+                parquet_file.close()
 
         self.assertEqual(summary.rows_written, 1)
         self.assertEqual(result["class_name"], "api_activity")
