@@ -17,6 +17,7 @@ from .ocsf import OCSF_VERSION, OcsfTransformError, transform_record, validate_e
 from .postgres_storage import store_accepted_file
 from .parquet_storage import write_accepted_parquet
 from .reports import generate_reports
+from .postgres_reporting import generate_postgres_reports
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -111,6 +112,18 @@ def build_parser() -> argparse.ArgumentParser:
         "--output", required=True, type=Path, help="directory for CSV reports and summary JSON"
     )
     report_command.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="replace the complete report directory if it already exists",
+    )
+
+    postgres_report_command = commands.add_parser(
+        "postgres-report", help="write read-only reports from PostgreSQL events"
+    )
+    postgres_report_command.add_argument(
+        "--output", required=True, type=Path, help="directory for CSV reports and summary JSON"
+    )
+    postgres_report_command.add_argument(
         "--overwrite",
         action="store_true",
         help="replace the complete report directory if it already exists",
@@ -316,6 +329,26 @@ def run_parquet(args: argparse.Namespace) -> int:
     return 0
 
 
+def run_postgres_report(args: argparse.Namespace) -> int:
+    """Generate read-only aggregation reports from PostgreSQL."""
+    try:
+        from dotenv import load_dotenv
+    except ImportError as error:
+        raise ValueError(
+            "PostgreSQL reporting needs installed project requirements; "
+            "run pip install -r requirements.txt"
+        ) from error
+    load_dotenv(override=False)
+    summary = generate_postgres_reports(
+        args.output,
+        overwrite=args.overwrite,
+    )
+    print(f"Events analyzed: {summary.event_count}")
+    print(f"Reports written to: {summary.output_dir}")
+    print("Reports: counts by OCSF class, counts by source, and daily UTC counts")
+    return 0
+
+
 def run_report(args: argparse.Namespace) -> int:
     """Generate local PySpark summary reports from a Stage 5 Parquet file."""
     summary = generate_reports(
@@ -349,6 +382,8 @@ def main(argv: list[str] | None = None) -> int:
             return run_parquet(args)
         if args.command == "report":
             return run_report(args)
+        if args.command == "postgres-report":
+            return run_postgres_report(args)
     except (OSError, ValueError, json.JSONDecodeError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 2
