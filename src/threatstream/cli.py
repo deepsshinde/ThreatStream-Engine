@@ -94,6 +94,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="replace output files if they already exist",
     )
+    dedupe_command.add_argument(
+        "--temp-dir",
+        type=Path,
+        help="directory for the temporary on-disk fingerprint index (default: accepted output folder)",
+    )
 
     postgres_command = commands.add_parser(
         "postgres", help="store Stage 3 accepted OCSF events in PostgreSQL"
@@ -386,6 +391,7 @@ def run_dedupe(args: argparse.Namespace) -> int:
         args.duplicates,
         args.quarantine,
         overwrite=args.overwrite,
+        temp_dir=args.temp_dir,
     )
     print(f"Accepted unique events: {summary.accepted}")
     print(f"Duplicate events: {summary.duplicates}")
@@ -393,6 +399,7 @@ def run_dedupe(args: argparse.Namespace) -> int:
     print(f"Accepted JSONL: {args.accepted.expanduser().resolve()}")
     print(f"Duplicates JSONL: {args.duplicates.expanduser().resolve()}")
     print(f"Quarantine JSONL: {args.quarantine.expanduser().resolve()}")
+    print("Fingerprint index: temporary SQLite database, removed after the run")
     print("Note: deduplication is batch-local to this input file.")
     return 1 if summary.quarantined else 0
 

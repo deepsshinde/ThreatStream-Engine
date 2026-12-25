@@ -29,7 +29,7 @@ flowchart LR
 - **Bad data is kept, not lost.** Invalid rows go to quarantine with the reason.
 - **Safe to reload.** Loading the same events into PostgreSQL again adds no rows.
 - **All or nothing.** One bad row rolls back the whole database load.
-- **Built with scale in mind.** VPC logs are transformed line by line, and database inserts are batched.
+- **Built with scale in mind.** VPC logs are transformed line by line, database inserts are batched, and deduplication keeps its fingerprint index on disk (temporary SQLite) instead of in memory.
 - **Repeatable testing.** A seeded generator creates synthetic VPC logs, including duplicate and bad rows.
 
 ## 📊 Measured results
@@ -40,7 +40,7 @@ flowchart LR
 | Time to transform 100K VPC rows | **6.7 s** | 8.8 s (the cost of saving memory) |
 | Fresh PostgreSQL load, 10K rows | 22.2 s | **5.3 s** (single run, preliminary) |
 
-A mixed 10K-row run gave 9,000 accepted, 500 duplicates and 500 quarantined. Runs at 1 million rows are still to be done. Full notes: [stage8-results.md](docs/stage8-results.md).
+A mixed 10K-row run gave 9,000 accepted, 500 duplicates and 500 quarantined. Runs at 1 million rows are still to be done. The disk-based deduplication index is meant for large inputs; at 10K rows it was slightly slower, so no speed gain is claimed. Full notes: [Stage 8 results](docs/stage8-results.md) and [Stage 9 index design](docs/stage9-dedupe-index.md).
 
 ## 🧩 Supported events
 
@@ -100,7 +100,7 @@ Both report types give counts by event class, source and day (UTC). Existing out
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-58 tests passed on Windows after Stage 8.
+The suite has 61 tests. Spark tests need the optional Spark setup.
 
 ## 📁 Project layout
 
