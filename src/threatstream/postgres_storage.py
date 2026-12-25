@@ -33,14 +33,23 @@ CREATE INDEX IF NOT EXISTS idx_threatstream_events_class_time
 ON threatstream_events (class_uid, event_time_ms)
 """
 
-INSERT_EVENT_SQL = """
+INSERT_EVENT_PREFIX = """
 INSERT INTO threatstream_events (
     event_fingerprint, class_name, class_uid, event_time_ms,
     source, source_file, record_number, run_id, event
-) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+) VALUES {values}
 ON CONFLICT (event_fingerprint) DO NOTHING
 RETURNING event_fingerprint
 """
+INSERT_PARAMETER_COUNT = 9
+BATCH_SIZE = 1_000
+
+
+def _insert_batch_sql(row_count: int) -> str:
+    """Build a parameterized multi-row INSERT with a bounded placeholder list."""
+    row_placeholder = "(" + ", ".join(["%s"] * INSERT_PARAMETER_COUNT) + ")"
+    values = ",\n".join([row_placeholder] * row_count)
+    return INSERT_EVENT_PREFIX.format(values=values)
 
 
 class PostgresStorageError(ValueError):
@@ -124,16 +133,22 @@ def store_accepted_file(
     environ: dict[str, str] | None = None,
     connect_factory: Callable[..., Any] | None = None,
     jsonb_factory: Callable[[Any], Any] | None = None,
+    batch_size: int = BATCH_SIZE,
 ) -> PostgresSummary:
     """Persist accepted JSONL atomically; DB uniqueness makes reruns idempotent.
 
-    The database schema is created idempotently. All rows in the input file are
-    one transaction: a malformed or invalid row rolls the whole load back, and
-    the original accepted JSONL remains available for correction and retry.
+    The database schema is created idempotently. Validated parameter tuples are
+    accumulated into bounded multi-row INSERT statements, but all statements and
+    rows remain in one transaction: a malformed or invalid row rolls the whole
+    load back, and the accepted JSONL remains available for correction and retry.
     """
     path = input_path.expanduser().resolve()
     if not path.is_file():
         raise PostgresStorageError(f"Accepted JSONL file does not exist: {path}")
+    if not isinstance(batch_size, int) or isinstance(batch_size, bool) or batch_size < 1:
+        raise PostgresStorageError("batch_size must be a positive integer")
+    if batch_size * INSERT_PARAMETER_COUNT > 65_535:
+        raise PostgresStorageError("batch_size exceeds PostgreSQL's parameter limit")
     params = connection_parameters(environ)
 
     if connect_factory is None or jsonb_factory is None:
@@ -156,6 +171,21 @@ def store_accepted_file(
     input_count = 0
     inserted_count = 0
     present_count = 0
+    batch: list[tuple[Any, ...]] = []
+
+    def flush_batch(connection: Any) -> None:
+        nonlocal input_count, inserted_count, present_count
+        if not batch:
+            return
+        row_count = len(batch)
+        parameters = tuple(value for row in batch for value in row)
+        cursor = connection.execute(_insert_batch_sql(row_count), parameters)
+        inserted_rows = cursor.fetchall()
+        input_count += row_count
+        inserted_count += len(inserted_rows)
+        present_count += row_count - len(inserted_rows)
+        batch.clear()
+
     try:
         with connect_factory(**params) as connection:
             connection.execute(CREATE_TABLE_SQL)
@@ -182,8 +212,7 @@ def store_accepted_file(
                             f"Input line {line_number}: record_number must be an integer or null"
                         )
 
-                    cursor = connection.execute(
-                        INSERT_EVENT_SQL,
+                    batch.append(
                         (
                             fingerprint,
                             class_name,
@@ -194,13 +223,11 @@ def store_accepted_file(
                             record_number,
                             run_id,
                             jsonb_factory(event),
-                        ),
+                        )
                     )
-                    if cursor.fetchone() is None:
-                        present_count += 1
-                    else:
-                        inserted_count += 1
-                    input_count += 1
+                    if len(batch) >= batch_size:
+                        flush_batch(connection)
+            flush_batch(connection)
     except PostgresStorageError:
         raise
     except driver_error as error:

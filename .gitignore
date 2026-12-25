@@ -20,12 +20,13 @@ htmlcov/
 /data/processed/
 /data/quarantine/
 /data/reports/
+/data/benchmarks/
 
 # Logs, editors, and OS files
 *.log
+!/data/samples/vpc_flow_synthetic.log
 .vscode/
 .idea/
 .DS_Store
 Thumbs.db
 spark-warehouse/
-!/data/samples/vpc_flow_synthetic.log

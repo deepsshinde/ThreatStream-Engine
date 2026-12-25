@@ -123,6 +123,36 @@ class OcsfTransformationTests(unittest.TestCase):
             self.assertIn("eventTime", envelope["errors"][0]["message"])
             self.assertIn("Invalid records retained", stdout.getvalue())
 
+    def test_vpc_cli_streams_malformed_and_invalid_rows_then_continues(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            input_path = root / "mixed_vpc.log"
+            output_path = root / "review.jsonl"
+            valid_lines = (SAMPLES / "vpc_flow_synthetic.log").read_text(encoding="utf-8").splitlines()
+            invalid_semantic = "2 111122223333 eni-abc 10.0.0.1 10.0.0.2 1234 443 6 1 10 not-a-time 100 ACCEPT OK"
+            malformed = "this is not a default-format VPC row"
+            input_path.write_text(
+                "\n".join([valid_lines[0], malformed, invalid_semantic, valid_lines[1]]) + "\n",
+                encoding="utf-8",
+            )
+            stdout = io.StringIO()
+            with contextlib.redirect_stdout(stdout):
+                result = main([
+                    "ocsf", "--source", "vpc_flow", "--input", str(input_path),
+                    "--output", str(output_path),
+                ])
+            envelopes = [json.loads(line) for line in output_path.read_text(encoding="utf-8").splitlines()]
+
+        self.assertEqual(result, 1)
+        self.assertEqual([item["record_number"] for item in envelopes], [1, 2, 3, 4])
+        self.assertEqual([item["status"] for item in envelopes], ["valid", "invalid", "invalid", "valid"])
+        self.assertEqual(envelopes[1]["errors"][0]["stage"], "parsing")
+        self.assertEqual(envelopes[1]["raw_line"], malformed)
+        self.assertEqual(envelopes[2]["errors"][0]["stage"], "transformation")
+        self.assertEqual(envelopes[0]["source_file"], input_path.name)
+        self.assertEqual(len({item["run_id"] for item in envelopes}), 1)
+        self.assertIn("Invalid records retained in review output: 2", stdout.getvalue())
+
     def test_cli_writes_every_vpc_record_and_returns_success(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
             output_path = Path(temporary_directory) / "review.jsonl"

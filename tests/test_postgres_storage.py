@@ -33,11 +33,14 @@ DB_ENV = {
 
 
 class FakeCursor:
-    def __init__(self, row: tuple[Any, ...] | None = None) -> None:
-        self.row = row
+    def __init__(self, rows: list[tuple[Any, ...]] | None = None) -> None:
+        self.rows = rows or []
 
     def fetchone(self) -> tuple[Any, ...] | None:
-        return self.row
+        return self.rows[0] if self.rows else None
+
+    def fetchall(self) -> list[tuple[Any, ...]]:
+        return self.rows
 
 
 class FakeDatabase:
@@ -49,6 +52,7 @@ class FakeDatabase:
         self.committed = 0
         self.rolled_back = 0
         self.connection_params: dict[str, Any] | None = None
+        self.insert_batch_sizes: list[int] = []
 
     def connect(self, **kwargs: Any) -> "FakeConnection":
         self.connection_params = kwargs
@@ -78,12 +82,19 @@ class FakeConnection:
     def execute(self, query: str, params: tuple[Any, ...] | None = None) -> FakeCursor:
         if query.lstrip().startswith("INSERT INTO threatstream_events"):
             assert params is not None
-            fingerprint = params[0]
-            if fingerprint in self.database.fingerprints:
-                return FakeCursor(None)
-            self.database.fingerprints.add(fingerprint)
-            self.database.inserted_rows.append(params)
-            return FakeCursor((fingerprint,))
+            placeholders = query.split("VALUES", 1)[1].split("ON CONFLICT", 1)[0].count("%s")
+            row_count = placeholders // 9
+            self.database.insert_batch_sizes.append(row_count)
+            inserted: list[tuple[Any, ...]] = []
+            for offset in range(row_count):
+                row = params[offset * 9 : (offset + 1) * 9]
+                fingerprint = row[0]
+                if fingerprint in self.database.fingerprints:
+                    continue
+                self.database.fingerprints.add(fingerprint)
+                self.database.inserted_rows.append(row)
+                inserted.append((fingerprint,))
+            return FakeCursor(inserted)
         return FakeCursor()
 
 
@@ -162,6 +173,35 @@ class PostgresStorageTests(unittest.TestCase):
         self.assertEqual(params[2], 6003)
         self.assertEqual(params[3], 1797156930000)
         self.assertEqual(params[8]["jsonb"]["class_uid"], 6003)
+
+    def test_multi_row_insert_batches_preserve_duplicate_counts(self) -> None:
+        first = accepted_record()
+        second = copy.deepcopy(first)
+        second["event"]["time"] += 1_000
+        second["event_fingerprint"] = event_fingerprint(second["event"])
+        third = copy.deepcopy(first)
+        third["event"]["time"] += 2_000
+        third["event_fingerprint"] = event_fingerprint(third["event"])
+        database = FakeDatabase()
+
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            path = Path(temporary_directory) / "accepted.jsonl"
+            write_jsonl(path, [first, second, first, third])
+            summary = store_accepted_file(
+                path,
+                environ=DB_ENV,
+                connect_factory=database.connect,
+                jsonb_factory=lambda value: value,
+                batch_size=2,
+            )
+
+        self.assertEqual(
+            (summary.input_records, summary.inserted, summary.already_present),
+            (4, 3, 1),
+        )
+        self.assertEqual(database.insert_batch_sizes, [2, 2])
+        self.assertEqual(len(database.fingerprints), 3)
+        self.assertEqual(database.committed, 1)
 
     def test_tampered_fingerprint_is_rejected(self) -> None:
         record = accepted_record()

@@ -1,0 +1,2 @@
+# Optional cross-platform peak process-tree RSS sampling for Stage 8 benchmarks.
+psutil==7.2.2
